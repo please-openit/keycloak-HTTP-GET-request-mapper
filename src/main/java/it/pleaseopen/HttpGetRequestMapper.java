@@ -14,11 +14,18 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public class HttpGetRequestMapper extends AbstractOIDCProtocolMapper implements OIDCAccessTokenMapper, OIDCIDTokenMapper, UserInfoTokenMapper, TokenIntrospectionTokenMapper {
 
     public static final String PROVIDER_ID = "HTTP-GET-request-mapper";
     private static final List<ProviderConfigProperty> configProperties = new ArrayList<>();
+    /**
+     * Characters that would change the structure of the URL, or that it cannot contain, are refused.
+     * The id of a federated user has the form f:component:external-id.
+     */
+    private static final Pattern VALID_VALUE = Pattern.compile("[^\\s\\p{Cntrl}/?#&%$;\\\\\"<>{}|^`\\[\\]]+");
+    private static final Pattern VALID_EMAIL = Pattern.compile("[^\\s\\p{Cntrl}/?#&%$;\\\\\"<>{}|^`\\[\\]@]+@[\\p{L}\\p{N}.-]+");
     protected static final Logger logger = Logger.getLogger(HttpGetRequestMapper.class);
 
     static {
@@ -158,9 +165,27 @@ public class HttpGetRequestMapper extends AbstractOIDCProtocolMapper implements 
         return token;
     }
 
+    /** @throws IllegalArgumentException when a variable used by the URL has no valid value */
+    private static String replaceVariables(String url, UserModel user) {
+        String result = replaceVariable(url, "$userID", user.getId(), VALID_VALUE);
+        result = replaceVariable(result, "$userName", user.getUsername(), VALID_VALUE);
+        return replaceVariable(result, "$userEmail", user.getEmail(), VALID_EMAIL);
+    }
+
+    private static String replaceVariable(String url, String variable, String value, Pattern format) {
+        if (!url.contains(variable)) {
+            return url;
+        }
+        if (value == null || !format.matcher(value).matches()) {
+            throw new IllegalArgumentException("the value of " + variable + " is missing or has an invalid format");
+        }
+        // A "+" in a query string is read as a space.
+        return url.replace(variable, value.replace("+", "%2B"));
+    }
+
     private String sendRequest(String url, String field, Map<String, String> headers, String timeout, UserModel user, KeycloakSession session){
-        String URLParsed = url.replaceAll("\\$userID", String.valueOf(user.getId())).replaceAll("\\$userName", String.valueOf(user.getUsername())).replaceAll("\\$userEmail", String.valueOf(user.getEmail()));
         try {
+            String URLParsed = replaceVariables(url, user);
             SimpleHttp simpleHttp = SimpleHttp.doGet(URLParsed, session);
             for(Map.Entry<String, String> entry : headers.entrySet()){
                 simpleHttp.header(entry.getKey(), entry.getValue());
