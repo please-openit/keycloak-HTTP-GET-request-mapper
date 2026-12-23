@@ -62,7 +62,7 @@ deploy:tag:
   except:
     - branches
   script:
-    - "mvn install -B -Drevision=${KEYCLOAK_VERSION} -Djava.version=${JAVA_VERSION}"
+    - "mvn install -B -Drevision=${CI_COMMIT_TAG} -Djava.version=${JAVA_VERSION}"
   artifacts:
     paths:
       - ./deployments/
